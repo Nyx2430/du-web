@@ -194,3 +194,49 @@ h1, h2, h3 { font-family: 'Manrope', sans-serif; line-height: 1.2; }
   .info-card h3 { margin-top: 14px; }
   .data-table th, .data-table td { padding: 11px 8px; font-size: 12px; }
 }
+
+/* ===== Cvičenie 11: nástroje v hlavičke (tmavý režim, stav prihlásenia) ===== */
+.nav-tools { display: inline-flex; align-items: center; gap: 10px; margin-left: 8px; padding-left: 12px; border-left: 1px solid var(--line); white-space: nowrap; font-size: 13px; color: var(--muted); }
+.nav-tools button { padding: 6px 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--white); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+.nav-tools button:hover { border-color: var(--green); color: var(--green-dark); }
+#stavPrihlasenia { display: inline-flex; align-items: center; gap: 8px; }
+#stavPrihlasenia a { color: var(--green); font-weight: 600; text-decoration: none; }
+
+/* Modul Výstupy */
+.report-buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+.report-buttons button[aria-pressed="true"] { background: var(--green-dark); box-shadow: 0 0 0 3px rgba(8, 127, 104, 0.2); }
+.report-info { color: var(--muted); }
+
+/* ===== Tmavý režim (trieda dark-mode na body, uložená v localStorage) ===== */
+body.dark-mode {
+  color-scheme: dark;
+  --ink: #f8fafc;
+  --muted: #cbd5e1;
+  --paper: #1e293b;
+  --white: #0f172a;
+  --line: #475569;
+  --mint: #134e4a;
+  --green: #2dd4bf;
+  --green-dark: #14b8a6;
+  background-color: #1e293b;
+  color: #f8fafc;
+}
+body.dark-mode table { border-color: #475569; }
+body.dark-mode .site-header { background: rgba(15, 23, 42, 0.94); }
+body.dark-mode .main-nav a { color: #cbd5e1; }
+body.dark-mode .main-nav a:hover, body.dark-mode .main-nav a[aria-current="page"] { color: #f8fafc; }
+body.dark-mode .main-nav .nav-cta, body.dark-mode .demo-form button, body.dark-mode .demo-button { color: #0f172a; }
+body.dark-mode .hero { background: linear-gradient(115deg, #134e4a 0%, #0f172a 61%, #115e59 100%); }
+body.dark-mode .hero-copy, body.dark-mode .styled-list { color: #cbd5e1; }
+body.dark-mode .field-group > label, body.dark-mode .field-label { color: #e2e8f0; }
+body.dark-mode .demo-form input, body.dark-mode .demo-form select, body.dark-mode .demo-form textarea { border-color: #475569; background: #1e293b; color: #f8fafc; }
+body.dark-mode .data-table th { background: #134e4a; color: #ccfbf1; }
+body.dark-mode .data-table td { color: #e2e8f0; }
+body.dark-mode dialog { background: #0f172a; color: #f8fafc; }
+
+/* Navigácia s viacerými odkazmi: ak sa nezmestí, zalomí sa do druhého riadka */
+.main-nav { flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; padding: 8px 0; }
+.main-nav a { white-space: nowrap; }
+@media (max-width: 850px) {
+  .main-nav { flex-wrap: nowrap; justify-content: flex-start; padding: 0 0 3px; }
+}

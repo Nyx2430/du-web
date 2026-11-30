@@ -1,9 +1,11 @@
 const express = require("express");
 const mysql = require("mysql2");
 const bcrypt = require("bcryptjs");
+const cookieParser = require("cookie-parser");
 const app = express();
 
 app.use(express.json());
+app.use(cookieParser());
 app.use(express.static(__dirname));
 
 const db = mysql.createPool({
@@ -31,7 +33,7 @@ app.get("/api/knihy", (req, res) => {
   const povoleneStlpce = ["id", "nazov", "autor", "rok", "cena"];
   const stlpec = povoleneStlpce.includes(req.query.zoradit) ? req.query.zoradit : "id";
 
-  let sql = "SELECT Id AS id, Nazov AS nazov, Autor AS autor, Rok AS rok, cena, vymazana FROM knihy";
+  let sql = "SELECT Id AS id, Nazov AS nazov, Autor AS autor, Rok AS rok, cena, pocet_kusov, kategoria, vymazana FROM knihy";
   const parametre = [];
 
   if (hladat !== "") {
@@ -199,6 +201,14 @@ app.post("/api/prihlasenie", (req, res) => {
       return res.status(401).json({ sprava: "Nespravny e-mail alebo heslo" });
     }
 
+    // Nastavenie bezpecnej cookie (JS cez document.cookie ju neprecita)
+    res.cookie("user_id", pouzivatel.id, {
+      httpOnly: true,
+      sameSite: "lax",
+      maxAge: 3600000, // 1 hodina (v ms)
+      path: "/"
+    });
+
     res.json({
       sprava: "Prihlasenie uspesne",
       pouzivatel: {
@@ -207,6 +217,141 @@ app.post("/api/prihlasenie", (req, res) => {
         email: pouzivatel.email
       }
     });
+  });
+});
+
+// Overenie aktualne prihlaseneho pouzivatela zo serverovej cookie
+app.get("/api/me", (req, res) => {
+  const userId = req.cookies.user_id;
+  if (!userId) return res.status(401).json({ prihlaseny: false });
+
+  const sql = "SELECT id, meno, email FROM pouzivatelia WHERE id = ?";
+  db.query(sql, [userId], (error, vysledok) => {
+    if (error || vysledok.length === 0) {
+      return res.status(401).json({ prihlaseny: false });
+    }
+    res.json({ prihlaseny: true, pouzivatel: vysledok[0] });
+  });
+});
+
+// Odhlasenie - vymazanie cookie
+app.post("/api/odhlasenie", (req, res) => {
+  res.clearCookie("user_id", { path: "/" });
+  res.json({ sprava: "Odhlasenie uspesne" });
+});
+
+// ===== Vypozicky =====
+
+// Poziadanie o vypozicku knihy (INSERT + UPDATE poctu kusov)
+app.post("/api/vypozicky", (req, res) => {
+  const userId = req.cookies.user_id;
+  if (!userId) return res.status(401).send("Pre vypozicku sa musite prihlasit");
+
+  const knihaId = Number(req.body.kniha_id);
+  if (!Number.isInteger(knihaId)) return res.status(400).send("Neplatne ID knihy");
+
+  // Najprv znizime pocet kusov, ak je kniha na sklade
+  const sqlUpdate = "UPDATE knihy SET pocet_kusov = pocet_kusov - 1 WHERE id = ? AND pocet_kusov > 0";
+  db.query(sqlUpdate, [knihaId], (err, vysledok) => {
+    if (err) return res.status(500).send("Chyba SQL");
+    if (vysledok.affectedRows === 0) {
+      return res.status(400).send("Kniha nie je na sklade");
+    }
+
+    const sqlInsert = "INSERT INTO vypozicky (pouzivatel_id, kniha_id, datum_vypozicky) VALUES (?, ?, CURDATE())";
+    db.query(sqlInsert, [userId, knihaId], error => {
+      if (error) return res.status(500).send("Chyba pri zapise vypozicky");
+      res.status(201).send("Kniha bola uspesne pozicana");
+    });
+  });
+});
+
+// Vratenie knihy (UPDATE vypozicky + UPDATE knihy)
+app.patch("/api/vypozicky/:id/vratit", (req, res) => {
+  const userId = req.cookies.user_id;
+  if (!userId) return res.status(401).send("Nie ste prihlaseny");
+
+  const sqlSelect = "SELECT kniha_id FROM vypozicky WHERE id = ? AND pouzivatel_id = ? AND vratena = FALSE";
+  db.query(sqlSelect, [req.params.id, userId], (err, riadky) => {
+    if (err || riadky.length === 0) return res.status(404).send("Aktivna vypozicka neexistuje");
+
+    const knihaId = riadky[0].kniha_id;
+    db.query("UPDATE vypozicky SET vratena = TRUE WHERE id = ?", [req.params.id], error => {
+      if (error) return res.status(500).send("Chyba SQL");
+      db.query("UPDATE knihy SET pocet_kusov = pocet_kusov + 1 WHERE id = ?", [knihaId], () => {
+        res.send("Kniha vratena");
+      });
+    });
+  });
+});
+
+// Vymazanie uz vratenych vypoziciek prihlaseneho pouzivatela (DELETE)
+app.delete("/api/vypozicky/vratene", (req, res) => {
+  const userId = req.cookies.user_id;
+  if (!userId) return res.status(401).send("Nie ste prihlaseny");
+
+  const sql = "DELETE FROM vypozicky WHERE pouzivatel_id = ? AND vratena = TRUE";
+  db.query(sql, [userId], (error, vysledok) => {
+    if (error) return res.status(500).send("Chyba SQL");
+    res.send(`Pocet vymazanych zaznamov: ${vysledok.affectedRows}`);
+  });
+});
+
+// ===== Modul Vystupy: pripravene SQL zostavy =====
+app.get("/api/vystupy/:typ", (req, res) => {
+  const typ = req.params.typ;
+  let sql = "";
+  let parametre = [];
+
+  switch (typ) {
+    case "lacne-dostupne":
+      sql = `SELECT Id AS id, Nazov AS nazov, Autor AS autor, cena, pocet_kusov
+             FROM knihy
+             WHERE pocet_kusov > 0 AND cena <= 15.00
+             ORDER BY cena ASC`;
+      break;
+
+    case "tolkien-herbert":
+      // Zatvorky okolo OR su nutne, inak ma AND vyssiu prioritu!
+      sql = `SELECT Id AS id, Nazov AS nazov, Autor AS autor, Rok AS rok, cena
+             FROM knihy
+             WHERE (autor LIKE '%Tolkien%' OR autor LIKE '%Herbert%') AND rok > 1950
+             ORDER BY rok ASC`;
+      break;
+
+    case "scifi-fantasy-obdobie":
+      sql = `SELECT Nazov AS nazov, Autor AS autor, kategoria, Rok AS rok, cena
+             FROM knihy
+             WHERE kategoria IN ('Sci-Fi', 'Fantasy') AND rok BETWEEN 1935 AND 1985
+             ORDER BY kategoria ASC, cena DESC`;
+      break;
+
+    case "rizikove-vypozicky":
+      sql = `SELECT id, pouzivatel_id, kniha_id, DATE_FORMAT(datum_vypozicky, '%Y-%m-%d') AS datum_vypozicky, poznamka
+             FROM vypozicky
+             WHERE vratena = FALSE AND (poznamka IS NOT NULL OR datum_vypozicky < '2026-11-20')
+             ORDER BY datum_vypozicky ASC`;
+      break;
+
+    case "moje-vypozicky":
+      if (!req.cookies.user_id) {
+        return res.status(401).send("Pre zobrazenie vasich vypoziciek sa prihlaste");
+      }
+      sql = `SELECT v.id AS vypozicka_id, k.nazov, k.autor, DATE_FORMAT(v.datum_vypozicky, '%Y-%m-%d') AS datum_vypozicky, v.vratena
+             FROM vypozicky v
+             JOIN knihy k ON v.kniha_id = k.id
+             WHERE v.pouzivatel_id = ?
+             ORDER BY v.vratena ASC, v.datum_vypozicky DESC`;
+      parametre = [req.cookies.user_id];
+      break;
+
+    default:
+      return res.status(400).send("Neznamy typ vystupu");
+  }
+
+  db.query(sql, parametre, (error, riadky) => {
+    if (error) return res.status(500).send("Chyba SQL: " + error.message);
+    res.json(riadky);
   });
 });
 

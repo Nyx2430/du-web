@@ -1,28 +1,35 @@
 const prihlasenieForm = document.getElementById('prihlasenieForm');
 const vysledokEl = document.getElementById('vysledok');
 
+// Stav prihlásenia sa zisťuje zo servera: HttpOnly cookie user_id
+// prehliadač pošle automaticky, JavaScript ju však prečítať nevie.
 function zobrazStavPrihlasenia() {
-  const ulozeny = sessionStorage.getItem('prihlasenyPouzivatel');
-  if (!ulozeny) return;
+  fetch('/api/me')
+    .then(res => (res.ok ? res.json() : null))
+    .then(data => {
+      if (!data || !data.prihlaseny) return;
 
-  const pouzivatel = JSON.parse(ulozeny);
-  vysledokEl.innerHTML = '';
+      const pouzivatel = data.pouzivatel;
+      vysledokEl.innerHTML = '';
 
-  const info = document.createElement('p');
-  info.style.color = 'green';
-  info.textContent = `Prihlásený používateľ: ${pouzivatel.meno} (${pouzivatel.email})`;
+      const info = document.createElement('p');
+      info.style.color = 'green';
+      info.textContent = `Prihlásený používateľ: ${pouzivatel.meno} (${pouzivatel.email})`;
 
-  const odhlasitBtn = document.createElement('button');
-  odhlasitBtn.className = 'demo-button';
-  odhlasitBtn.type = 'button';
-  odhlasitBtn.textContent = 'Odhlásiť sa';
-  odhlasitBtn.onclick = () => {
-    sessionStorage.removeItem('prihlasenyPouzivatel');
-    vysledokEl.innerHTML = '<p>Boli ste odhlásený.</p>';
-  };
+      const odhlasitBtn = document.createElement('button');
+      odhlasitBtn.className = 'demo-button';
+      odhlasitBtn.type = 'button';
+      odhlasitBtn.textContent = 'Odhlásiť sa';
+      odhlasitBtn.onclick = async () => {
+        await fetch('/api/odhlasenie', { method: 'POST' });
+        sessionStorage.removeItem('prihlasenyPouzivatel');
+        vysledokEl.innerHTML = '<p>Boli ste odhlásený.</p>';
+        if (typeof inicializujStav === 'function') inicializujStav();
+      };
 
-  vysledokEl.appendChild(info);
-  vysledokEl.appendChild(odhlasitBtn);
+      vysledokEl.appendChild(info);
+      vysledokEl.appendChild(odhlasitBtn);
+    });
 }
 
 prihlasenieForm.addEventListener('submit', async event => {
@@ -50,10 +57,13 @@ prihlasenieForm.addEventListener('submit', async event => {
     return;
   }
 
+  // Server nastavil HttpOnly cookie; v sessionStorage si necháme len meno pre staršie stránky
   sessionStorage.setItem('prihlasenyPouzivatel', JSON.stringify(data.pouzivatel));
 
   prihlasenieForm.reset();
   zobrazStavPrihlasenia();
+  // Obnoví meno a tlačidlo Odhlásiť v hornej lište
+  if (typeof inicializujStav === 'function') inicializujStav();
 });
 
 zobrazStavPrihlasenia();

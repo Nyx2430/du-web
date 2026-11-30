@@ -125,7 +125,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       books.forEach((kniha) => {
         const row = document.createElement('tr');
-        [kniha.nazov, kniha.autor, kniha.rok, kniha.cena].forEach((value) => {
+        [kniha.nazov, kniha.autor, kniha.rok, kniha.cena, kniha.pocet_kusov].forEach((value) => {
           const cell = document.createElement('td');
           cell.textContent = value ?? '';
           row.appendChild(cell);
@@ -147,6 +147,21 @@ document.addEventListener('DOMContentLoaded', () => {
           restoreButton.style.textDecoration = 'none';
           actionCell.appendChild(restoreButton);
         } else {
+          // Požičať: POST /api/vypozicky (prihlásený používateľ sa zistí z HttpOnly cookie)
+          const pozicatBtn = makeButton('📖 Požičať', () => {
+            fetch('/api/vypozicky', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ kniha_id: kniha.id })
+            })
+              .then(async (res) => {
+                const msg = await res.text();
+                if (res.ok) await nacitajKnihy();
+                status.textContent = msg;
+              });
+          });
+          pozicatBtn.style.marginRight = '10px';
+          actionCell.appendChild(pozicatBtn);
           actionCell.appendChild(makeButton('⚙ Nastavenia', () => openSettings(kniha)));
         }
 
@@ -211,24 +226,32 @@ document.addEventListener('DOMContentLoaded', () => {
     nacitajKnihy();
   });
 
-  // Bonus: meno prihláseného používateľa zo sessionStorage
+  // Bonus: meno prihláseného používateľa – zo servera (HttpOnly cookie cez /api/me),
+  // ak server nevráti nič, skúsi sa ešte sessionStorage z cvičenia 10
   const prihlasenyInfo = document.getElementById('prihlaseny-info');
   if (prihlasenyInfo) {
-    let pouzivatel = null;
-    try {
-      pouzivatel = JSON.parse(sessionStorage.getItem('prihlasenyPouzivatel'));
-    } catch (error) {
-      pouzivatel = null;
-    }
-    if (pouzivatel && pouzivatel.meno) {
-      prihlasenyInfo.textContent = `Prihlásený používateľ: ${pouzivatel.meno}`;
-    } else {
-      prihlasenyInfo.append('Nie ste prihlásený. ');
-      const link = document.createElement('a');
-      link.href = 'prihlasenie.html';
-      link.textContent = 'Prihlásiť sa';
-      prihlasenyInfo.appendChild(link);
-    }
+    fetch('/api/me')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        let pouzivatel = data && data.prihlaseny ? data.pouzivatel : null;
+        if (!pouzivatel) {
+          try {
+            pouzivatel = JSON.parse(sessionStorage.getItem('prihlasenyPouzivatel'));
+          } catch (error) {
+            pouzivatel = null;
+          }
+        }
+        prihlasenyInfo.replaceChildren();
+        if (pouzivatel && pouzivatel.meno) {
+          prihlasenyInfo.textContent = `Prihlásený používateľ: ${pouzivatel.meno}`;
+        } else {
+          prihlasenyInfo.append('Nie ste prihlásený. ');
+          const link = document.createElement('a');
+          link.href = 'prihlasenie.html';
+          link.textContent = 'Prihlásiť sa';
+          prihlasenyInfo.appendChild(link);
+        }
+      });
   }
 
   nacitajKnihy();
