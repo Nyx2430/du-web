@@ -130,15 +130,6 @@ app.patch("/api/knihy/:id/obnovit", (req, res) => {
   });
 });
 
-// 1. Ziskanie zoznamu pouzivatelov (bez stlpca heslo_hash!)
-app.get("/api/pouzivatelia", (req, res) => {
-  const sql = "SELECT id, meno, email FROM pouzivatelia ORDER BY id ASC";
-  db.query(sql, (error, pouzivatelia) => {
-    if (error) return res.status(500).send("Chyba SQL");
-    res.json(pouzivatelia);
-  });
-});
-
 // 2. Registracia noveho pouzivatela s hashovanim hesla
 app.post("/api/pouzivatelia", async (req, res) => {
   const { meno, email, heslo } = req.body;
@@ -352,6 +343,15 @@ app.get("/api/vystupy/:typ", (req, res) => {
   db.query(sql, parametre, (error, riadky) => {
     if (error) return res.status(500).send("Chyba SQL: " + error.message);
     res.json(riadky);
+  });
+});
+
+// Zoznam pouzivatelov: vyberame iba bezpecne stlpce id, meno, email
+app.get("/api/pouzivatelia", (req, res) => {
+  const sql = "SELECT id, meno, email FROM pouzivatelia ORDER BY id ASC";
+  db.query(sql, (error, pouzivatelia) => {
+    if (error) return res.status(500).send("Chyba SQL");
+    res.json(pouzivatelia);
   });
 });
 
