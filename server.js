@@ -1,16 +1,45 @@
+// Premenne prostredia zo suboru .env sa nacitaju ako prve
+require("dotenv").config({ quiet: true });
 const express = require("express");
+const cors = require("cors");
 const mysql = require("mysql2");
 const bcrypt = require("bcryptjs");
 const cookieParser = require("cookie-parser");
 const app = express();
 
+// ===== Konfiguracia z prostredia (.env) s rozumnymi predvolenymi hodnotami =====
+const PORT = Number(process.env.PORT) || 3000;
+const NODE_ENV = process.env.NODE_ENV || "development";
+const jeProdukcia = NODE_ENV === "production";
+// Povoleny povod klienta bez koncovej lomky
+const CORS_ORIGIN = (process.env.CORS_ORIGIN || `http://localhost:${PORT}`).replace(/\/+$/, "");
+
+// CORS s podporou credentials (kvoli HttpOnly cookie)
+app.use(cors({ origin: CORS_ORIGIN, credentials: true }));
 app.use(express.json());
 app.use(cookieParser());
+
+// Zdrojovy kod servera, konfiguracia a export databazy sa klientovi nikdy neposielaju
+app.use((req, res, next) => {
+  let cesta;
+  try {
+    cesta = decodeURIComponent(req.path).replace(/\\/g, "/").replace(/\/{2,}/g, "/").toLowerCase();
+  } catch (error) {
+    return res.status(400).send("Neplatna adresa");
+  }
+  if (/^\/(server\.js|package(-lock)?\.json|export-db|node_modules)(\/|$)/.test(cesta) || /\.(sql|zip|env)$/.test(cesta)) {
+    return res.status(404).sendFile(__dirname + "/404.html");
+  }
+  next();
+});
 app.use(express.static(__dirname));
 
 const db = mysql.createPool({
-  host: "localhost", user: "root",
-  password: "", database: "kniznica_db",
+  host: process.env.DB_HOST || "localhost",
+  port: Number(process.env.DB_PORT) || 3306,
+  user: process.env.DB_USER || "root",
+  password: process.env.DB_PASSWORD || "",
+  database: process.env.DB_NAME || "kniznica_db",
   waitForConnections: true,
   connectionLimit: 10,
   queueLimit: 0
@@ -22,6 +51,24 @@ db.getConnection((error, connection) => {
     console.log("Databaza pripojena");
     connection.release();
   }
+});
+
+// Healthcheck: server bezi a databaza odpoveda
+app.get("/health", (req, res) => {
+  db.query({ sql: "SELECT 1", timeout: 3000 }, error => {
+    const stav = {
+      status: error ? "error" : "ok",
+      server: "up",
+      database: error ? "down" : "up",
+      environment: NODE_ENV,
+      uptime: Math.round(process.uptime())
+    };
+    if (error) {
+      console.error("Healthcheck - databaza neodpoveda:", error.message);
+      return res.status(503).json(stav);
+    }
+    res.status(200).json(stav);
+  });
 });
 
 // Zoznam knih s volitelnym filtrovanim a zoradenim: ?hladat=...&zoradit=...&smer=...
@@ -341,7 +388,11 @@ app.get("/api/vystupy/:typ", (req, res) => {
   }
 
   db.query(sql, parametre, (error, riadky) => {
-    if (error) return res.status(500).send("Chyba SQL: " + error.message);
+    if (error) {
+      console.error("Chyba pri vystupe:", error.message);
+      // V produkcii klientovi neposielame surove SQL hlasenie
+      return res.status(500).send(jeProdukcia ? "Chyba SQL" : "Chyba SQL: " + error.message);
+    }
     res.json(riadky);
   });
 });
@@ -359,4 +410,12 @@ app.use((req, res) => {
   res.status(404).sendFile(__dirname + "/404.html");
 });
 
-app.listen(3000, () => console.log("http://localhost:3000"));
+// Spolocna obsluha chyb: v produkcii bez stack trace a bez internych detailov
+app.use((err, req, res, next) => {
+  console.error(err.stack || err.message);
+  if (res.headersSent) return next(err);
+  const kod = err.status || err.statusCode || 500;
+  res.status(kod).send(jeProdukcia ? (kod < 500 ? "Neplatna poziadavka" : "Chyba servera") : String(err.stack || err.message));
+});
+
+app.listen(PORT, () => console.log(`http://localhost:${PORT} (${NODE_ENV})`));
